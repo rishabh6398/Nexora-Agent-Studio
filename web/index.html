@@ -1,7 +1,44 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nexora | Agent Studio</title><link rel="stylesheet" href="/assets/style.css"></head>
-<body><header><div class="brand"><div class="mark">N</div><div><strong>Nexora</strong><span>Agent Studio</span></div></div><div class="header-right"><span class="chip" id="mode">Connecting…</span><button class="ghost" id="reset">New session</button></div></header>
-<main><aside><p class="eyebrow">WORKSPACE</p><h2>Consulting copilot</h2><p class="muted">Run specialist agents against fictional enterprise records.</p><div class="side-section"><h3>Example requests</h3><div id="examples"></div></div><div class="side-section"><h3>Agent directory</h3><div class="agent"><i class="dot blue"></i><div><b>Supervisor</b><small>Route & coordinate</small></div></div><div class="agent"><i class="dot mint"></i><div><b>Research</b><small>Client & case lookup</small></div></div><div class="agent"><i class="dot violet"></i><div><b>Proposal</b><small>Draft engagement scope</small></div></div><div class="agent"><i class="dot amber"></i><div><b>Cross-sell</b><small>Match service opportunities</small></div></div></div><div class="notice">All client names, service records and case studies are synthetic. Do not enter confidential information.</div></aside>
-<section class="workspace"><div class="hero"><p class="eyebrow">MULTI-AGENT ORCHESTRATION</p><h1>From request to result.</h1><p>Run a coordinated workflow and inspect the evidence behind each response.</p></div><form id="run-form"><label for="query">Your request</label><textarea id="query" rows="3" maxlength="2000" required placeholder="Generate a proposal for BluePeak Retail and recommend cross-sell opportunities."></textarea><div class="form-row"><span id="session-label">New conversation</span><button class="primary" id="run-btn">Run workflow <span aria-hidden="true">→</span></button></div></form>
-<div id="error" role="alert" hidden></div><div id="empty" class="empty"><div class="empty-icon">↳</div><h3>Ready to orchestrate</h3><p>Choose an example or enter a request to see the workflow in action.</p></div>
-<div id="output" hidden><div class="section-head"><h2>Response</h2><span id="quality" class="chip"></span></div><div id="run-metrics" class="muted"></div><div id="results"></div><div class="section-head"><h2>Evidence</h2><span id="source-count" class="muted"></span></div><div id="sources" class="sources"></div></div></section>
-<aside class="inspector"><p class="eyebrow">EXECUTION INSPECTOR</p><h2>Workflow trace</h2><p class="muted">Actual node sequence and tool invocations from the most recent run.</p><div id="trace"><p class="muted empty-small">No execution yet.</p></div><div class="side-section"><h3>Validation checks</h3><div id="checks" class="muted">Checks will appear after each run.</div></div><p class="disclaimer">Validation is structural; it does not guarantee factual quality.</p></aside></main><footer>Original portfolio demo • Hrishabh Dubey • Python / FastAPI / LangGraph</footer><script src="/assets/app.js"></script></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10121c"><title>Nexora — Agent Studio</title><link rel="stylesheet" href="/assets/style.css?v=3"></head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Nexora Agent Studio home"><span class="mark"><i></i><i></i><i></i><i></i></span><span><strong>NEXORA<span class="brand-divider">/</span>STUDIO</strong><small>Agent orchestration</small></span></a>
+  <div class="header-right"><span class="mode" id="mode" role="status">Connecting…</span><button class="secondary" id="reset" type="button"><span aria-hidden="true">＋</span> New session</button></div>
+</header>
+<main class="shell">
+  <div class="page-intro"><div><div class="section-label"><span class="pulse"></span> CONSULTING WORKSPACE</div><h1>Orchestrate intelligent work.</h1><p>Dispatch specialist agents, inspect the tools they use, and review evidence in one workspace.</p></div><div class="build-info"><span>LANGGRAPH</span><span>FASTAPI</span></div></div>
+  <div class="layout">
+    <section class="workspace" aria-label="Agent workspace">
+      <form id="run-form" class="panel composer">
+        <div class="panel-heading"><div><h2>Run an agent workflow</h2><p>Describe a business objective or choose a starting request.</p></div><span class="panel-icon" aria-hidden="true">↗</span></div>
+        <label class="sr-only" for="query">Your request</label><textarea id="query" rows="3" maxlength="2000" required placeholder="e.g. Research BluePeak Retail and draft an engagement proposal with cross-sell recommendations."></textarea>
+        <div class="sample-heading">TRY A WORKFLOW</div><div id="examples" class="examples"></div>
+        <div class="form-row"><div><span class="session-dot"></span><span id="session-label">New conversation</span></div><button class="primary" id="run-btn" type="submit">Run workflow <span aria-hidden="true">↗</span></button></div>
+      </form>
+      <div id="error" role="alert" hidden></div>
+      <section class="panel flow" aria-label="Workflow diagram">
+        <div class="panel-heading"><div><h2>Workflow graph</h2><p>Supervisor routes work to the required specialists.</p></div><span class="graph-status" id="graph-status">Awaiting run</span></div>
+        <div class="graph" aria-label="Supervisor routes to Research, Proposal and Cross-sell agents">
+          <div class="node supervisor" data-node="supervisor"><div class="node-symbol supervisor-symbol">◎</div><div><b>Supervisor</b><small>Routing &amp; coordination</small></div><span class="node-state">Ready</span></div>
+          <div class="tree-lines"><span></span><span></span><span></span></div>
+          <div class="specialists">
+            <div class="node research" data-node="research"><div class="node-symbol research-symbol">⌕</div><div><b>Research</b><small>Client &amp; case lookup</small></div><span class="node-state">Available</span></div>
+            <div class="node proposal" data-node="proposal"><div class="node-symbol proposal-symbol">▤</div><div><b>Proposal</b><small>Engagement drafting</small></div><span class="node-state">Available</span></div>
+            <div class="node cross-sell" data-node="cross_sell"><div class="node-symbol cross-symbol">↗</div><div><b>Cross-sell</b><small>Opportunity matching</small></div><span class="node-state">Available</span></div>
+          </div>
+        </div>
+        <div class="graph-footer"><span><i class="legend-dot"></i> Available agent</span><span><i class="legend-dot called"></i> Executed this run</span><span id="graph-note">Routes update after execution.</span></div>
+      </section>
+      <section id="empty" class="panel empty" aria-live="polite"><div class="empty-icon">↳</div><div><h3>Results will appear here</h3><p>Run a workflow to review the specialist outputs and supporting records.</p></div></section>
+      <section id="output" class="output" hidden aria-label="Workflow results">
+        <div class="section-head"><h2>Workflow results</h2><span id="quality" class="chip"></span></div><div id="run-metrics" class="metrics"></div><div id="results"></div>
+        <section class="panel evidence"><div class="section-head"><h2>Evidence records</h2><span id="source-count" class="muted"></span></div><div id="sources" class="sources"></div></section>
+      </section>
+    </section>
+    <aside class="inspector panel" aria-label="Execution inspector"><div class="inspector-top"><div class="panel-heading"><div><h2>Execution inspector</h2><p>Latest run</p></div><span class="terminal-icon">›_</span></div><div class="trace-header"><span>NODE ACTIVITY</span><span id="trace-count">0 events</span></div><div id="trace" aria-live="polite"><div class="trace-empty"><span>◷</span><p>No execution yet.</p><small>Node events and tool invocations will appear after a run.</small></div></div></div>
+      <div class="validation"><div class="panel-heading"><h2>Validation checks</h2></div><div id="checks" class="muted">Checks will appear after each run.</div><p class="disclaimer">Structural checks only; they do not guarantee factual accuracy.</p></div>
+      <div class="notice"><strong>Portfolio workspace</strong><p>Synthetic client names, records and case studies. Do not enter confidential information.</p></div>
+    </aside>
+  </div>
+  <footer><span>Built by Hrishabh Dubey</span><span>Python · FastAPI · LangGraph</span></footer>
+</main><script src="/assets/app.js?v=3"></script></body></html>
