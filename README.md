@@ -1,104 +1,43 @@
-# Nexora Agent Studio — enterprise multi-agent orchestration
+# Nexora Agent Studio
 
-Original portfolio demo by Hrishabh Dubey. A fictional consulting company uses a single request interface to route business questions to research, proposal and cross-sell specialists. All records and case studies are synthetic.
+A portfolio demonstration of a consulting multi-agent workflow using only fictional client, case study and service records. FastAPI serves a browser UI and REST API; LangGraph executes an actual supervisor graph.
 
-## What works
+## What distinguishes the live model mode
 
-- LangGraph `StateGraph` supervisor, conditional routing, specialist nodes, a bounded supervisor loop, structural evaluation and final response.
-- Programmatic tools: client lookup, sector-based case retrieval, service matching and source evidence.
-- Multi-intent requests, session-scoped client context (last 10 turns, in memory), execution trace and explicit validation.
-- Browser UI and FastAPI API, with offline deterministic outputs; optional OpenAI-based intent selection and proposal drafting.
-- Unknown client handling and source reference checks. The evaluator checks structure/provenance only, not factual accuracy.
-- If LangGraph is unavailable, the **local-fallback** runner executes the same node functions and reports that runtime explicitly in the UI/API. This is not itself LangGraph.
+- The supervisor uses a constrained structured LLM response to choose a known fictional client and one to three specialist agents.
+- Each selected agent calls OpenAI function calling to choose allowlisted, server-scoped tools: client lookup, matching case studies, and service recommendations. The backend executes those tools, returns actual records, and requests a fresh structured, cited answer.
+- The graph returns to the supervisor after each specialist, performs structural/citation checks and assembles a response. There is no arbitrary code execution, external web tool, email tool, or user-supplied tool destination.
+- The browser displays the actual runtime and AI mode, chosen tools, execution trace, source records, provider calls, reported input/output token counts and latency for the run.
+- In memory, only the identified synthetic client ID is retained across follow-up turns. Context expires after 30 minutes of inactivity or an instance restart; no visitor prompts are stored in session memory.
+- If no API key is configured, an explicitly labeled offline preview uses the deterministic node runner (LangGraph when installed). No claim is made that this is a live LLM.
 
-## Setup (Python 3.11 or 3.12 recommended)
+## Setup
 
-From this directory:
+Python 3.12 recommended:
 
-**Windows PowerShell**
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```bash
+python -m venv .venv
+# activate .venv (Windows: .venv\\Scripts\\Activate.ps1)
 python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-If PowerShell blocks activation, run `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`, then `.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001`.
+Open http://localhost:8001. For live model mode, copy .env.example to .env and set OPENAI_API_KEY using your own OpenAI API project. NEXORA_MODE=auto enables live requests when the key is present. Set NEXORA_MODE=local to force the no-key preview. OPENAI_MODEL defaults to gpt-4o-mini. AGENT_RUNTIME=langgraph requires actual LangGraph. A provider failure is displayed as an error, not as a fake live answer.
 
-**macOS/Linux**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
-```
+Render setup: Python web service, Free plan, `pip install -r requirements.txt && python -m unittest discover -s tests -v`, `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, health check /api/health, AGENT_RUNTIME=langgraph. Add OPENAI_API_KEY under the service Environment tab; do not include it in source, the browser, or screenshots. Existing ChatGPT subscriptions do not inherently provide an API key or API spend budget.
 
-Open http://localhost:8001. Swagger API: http://localhost:8001/docs.
+## Demo
 
-For the minimal offline runner only, install `requirements-demo.txt` instead. The server automatically selects LangGraph when installed; otherwise the UI says **local-fallback**. Set `AGENT_RUNTIME=langgraph` to require the real graph (startup fails if unavailable), or `AGENT_RUNTIME=local` to use the fallback explicitly.
+Use: "Research BluePeak Retail, draft a proposal, and recommend cross-selling opportunities." Inspect the real selected tool names and evidence. Ask a follow-up for the same client, then use New session and ask a vague question without a client. Try Harborline Logistics or Solstice Health to obtain different evidence and recommendations. `GET /api/health` exposes configured AI mode; `POST /api/run` accepts query and optional server-generated session_id.
 
-### Optional model mode
-
-Copy `.env.example` to `.env` (the full requirements include python-dotenv). Set:
-```
-AI_MODE=openai
-OPENAI_API_KEY=your-own-key
-OPENAI_MODEL=gpt-4o-mini
-AGENT_RUNTIME=langgraph
-```
-Use a chat-completions model available to your API account. Provider calls incur usage charges. Local mode makes no network calls. Restart the server after changing configuration. No API key is included. If using minimal requirements, set environment variables directly instead of relying on .env.
-
-## Demo walkthrough
-
-1. Enter **Generate a proposal for BluePeak Retail and recommend cross-selling opportunities.**
-2. Observe the supervisor dispatch both agents. The proposal uses the Retail case history and the service catalog; cross-sell matching excludes existing engagements.
-3. Expand evidence records, inspect the node sequence and validation checks.
-4. Ask **Summarize the client background** in the same session; the client context is reused.
-5. Start a new session and ask **Draft a proposal**; the system requests a client instead of guessing.
-
-## Graph
-
-```mermaid
-flowchart TD
-  A[User request] --> S[Supervisor: plan / route]
-  S -->|research pending| R[Research + lookup tools]
-  S -->|proposal pending| P[Proposal + service tools]
-  S -->|cross-sell pending| C[Cross-sell + matching tools]
-  R --> S
-  P --> S
-  C --> S
-  S -->|no pending agents| V[Structural validation]
-  V --> F[Final response with evidence]
-```
-
-## REST API
-
-```bash
-curl -X POST http://localhost:8001/api/run -H "Content-Type: application/json" -d '{"query":"Research BluePeak Retail and draft a proposal"}'
-```
-
-Send the returned `session_id` with follow-up requests. `GET /api/health` reports the actual runtime and AI mode. `GET /api/clients` lists synthetic clients.
-
-## Render deployment
-
-Deploy as a Python web service using the Free compute plan, with build command `pip install -r requirements.txt`, start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and health path `/api/health`. Set `AGENT_RUNTIME=langgraph` and `AI_MODE=local`. No database or API key is needed. The instance may sleep after inactivity; session context is not persistent.
-
-## Tests
+## Tests and operational limits
 
 ```bash
 python -m unittest discover -s tests -v
 ```
-Offline tests cover dispatch, evidence, cross-sell exclusion, context, missing clients and HTTP behavior. The LangGraph equivalence test runs only when LangGraph is installed. The OpenAI mode requires a real key and is not exercised by automated tests.
 
-## Project structure
+The tests run offline and use mocked provider responses to test model routing, function calling, citation checks and rejected tool calls. LangGraph equivalence tests run when installed. Real provider calls require a configured key and separate smoke test.
 
-- `app/engine.py`: graph, specialists, tools, evaluator and local runner.
-- `app/main.py`: FastAPI routes and bounded session memory.
-- `data/consulting.json`: fictional client, service and engagement data.
-- `web/`: responsive browser UI, no frontend build tooling.
-- `tests/`: API and engine tests.
-- `PORTFOLIO.md`: suggested Upwork case-study copy.
+Public demo limitations: 6 workflow requests/minute per observed peer, 20/minute process-wide, two simultaneous workflows, up to three specialists per request, one tool-selection and one answer request per specialist, and 800 completion tokens per provider chat call. MAX_PROVIDER_CALLS_24H defaults to 80 attempted calls per process per rolling 24 hours. Counters reset if the free instance restarts, so these are best-effort protections, **not a hard spend limit**. Set API-side budget alerts and monitor usage. No provider retries are made automatically. Free Render instances sleep and restart; this is not a durable or production-grade orchestrator. Outputs need human review; evaluation checks structure and references, not factual entailment or commercial accuracy.
 
-## Limitations / production hardening
-
-This is a synthetic-data portfolio demo, not a production deployment. Do not enter personal or confidential information. Public hosting uses the real LangGraph runtime with offline deterministic routing and drafting; no paid model API is required. Session state is transient and single-process; add authenticated, durable per-user state, role-based tool access, rate limiting, observability, model-output validation, prompt-injection testing, human review and proper evaluation datasets before deploying to real users. Optional model-generated proposals can contain unsupported statements even with source checks. Review them. No actual commercial quotes or client results are claimed.
+All examples are synthetic. Never enter private/confidential client data. Live model mode sends requests and selected fictional evidence to OpenAI. No real employer records, performance gains, or customer engagements are claimed.

@@ -2,6 +2,8 @@ import importlib.util
 import unittest
 from app.engine import Orchestrator, DATA
 from fastapi.testclient import TestClient
+import os
+os.environ["NEXORA_MODE"]="local"
 from app.main import app
 
 class EngineTests(unittest.TestCase):
