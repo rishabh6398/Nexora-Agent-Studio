@@ -1,0 +1,20 @@
+{
+  "clients": [
+    {"id":"C001","name":"BluePeak Retail","sector":"Retail","current_services":["Financial audit"],"needs":["inventory accuracy","store expansion","customer data protection"],"revenue_band":"Mid-market","source":"client-profile-bluepeak"},
+    {"id":"C002","name":"Harborline Logistics","sector":"Logistics","current_services":["Tax advisory"],"needs":["shipment visibility","process automation","vendor risk"],"revenue_band":"Mid-market","source":"client-profile-harborline"},
+    {"id":"C003","name":"Solstice Health","sector":"Healthcare","current_services":["Risk assessment"],"needs":["data governance","access controls","compliance reporting"],"revenue_band":"Enterprise","source":"client-profile-solstice"}
+  ],
+  "services": [
+    {"id":"S001","name":"Financial audit","department":"Audit","description":"Review financial controls and accounting processes.","tags":["inventory accuracy","financial controls"],"source":"service-catalog-audit"},
+    {"id":"S002","name":"Data privacy assessment","department":"Advisory","description":"Map sensitive data, assess access controls and produce a privacy improvement roadmap.","tags":["customer data protection","data governance","access controls"],"source":"service-catalog-privacy"},
+    {"id":"S003","name":"Operational analytics","department":"Advisory","description":"Design reporting dashboards and analyze operating workflows.","tags":["inventory accuracy","shipment visibility","process automation"],"source":"service-catalog-analytics"},
+    {"id":"S004","name":"Expansion tax planning","department":"Tax","description":"Assess tax considerations and structure options for expansion.","tags":["store expansion","tax advisory"],"source":"service-catalog-tax"},
+    {"id":"S005","name":"Vendor risk review","department":"Risk","description":"Assess supplier controls and prioritize vendor remediation.","tags":["vendor risk","compliance reporting"],"source":"service-catalog-risk"},
+    {"id":"S006","name":"Risk assessment","department":"Risk","description":"Identify and prioritize operational risks.","tags":["access controls","compliance reporting"],"source":"service-catalog-risk-assessment"}
+  ],
+  "cases":[
+    {"id":"P001","title":"Retail Operations Modernization","sector":"Retail","summary":"A fictional engagement mapped inventory controls and reporting gaps, then designed an analytics pilot. Deliverables: process map, control inventory and prioritized implementation backlog.","source":"case-retail-ops"},
+    {"id":"P002","title":"Logistics Workflow Review","sector":"Logistics","summary":"A fictional engagement evaluated dispatch handoffs, vendor controls and reporting needs. Deliverables: current-state review, target workflow and dashboard specification.","source":"case-logistics"},
+    {"id":"P003","title":"Health Data Governance Review","sector":"Healthcare","summary":"A fictional engagement documented sensitive data flows, reviewed access controls and drafted a compliance reporting plan.","source":"case-health-data"}
+  ]
+}
