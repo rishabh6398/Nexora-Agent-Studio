@@ -6,8 +6,8 @@ A portfolio demonstration of a consulting multi-agent workflow using only fictio
 
 - The supervisor uses a constrained structured LLM response to choose a known fictional client and one to three specialist agents.
 - Each selected agent calls OpenAI function calling to choose allowlisted, server-scoped tools: client lookup, matching case studies, and service recommendations. The backend executes those tools, returns actual records, and requests a fresh structured, cited answer.
-- The graph returns to the supervisor after each specialist, performs structural/citation checks and assembles a response. There is no arbitrary code execution, external web tool, email tool, or user-supplied tool destination.
-- The browser displays the actual runtime and AI mode, chosen tools, execution trace, source records, provider calls, reported input/output token counts and latency for the run.
+- Each request follows input normalization → deterministic input guardrails → session context → supervisor → client-scoped lexical retrieval → dispatcher → tool selection → tool execution → selected specialist. The dispatcher loops for each selected specialist; synthesis, structural output validation and final response follow. Blocked input goes straight to a safe response, before provider calls or retrieval. The guardrails are limited heuristics, not comprehensive moderation or jailbreak prevention. There is no arbitrary code execution, external web tool, email tool, or user-supplied tool destination.
+- The browser streams actual node start/end/error events via POST /api/run/stream (NDJSON), including timings, retrieval rankings, selected tool names, returned source IDs and checks. Click a node to inspect each pass. The lexical ranker does not call an embedding model; live model mode generates answers from retrieved evidence and scoped tool responses. No artificial delays or model reasoning traces are shown.
 - In memory, only the identified synthetic client ID is retained across follow-up turns. Context expires after 30 minutes of inactivity or an instance restart; no visitor prompts are stored in session memory.
 - If no API key is configured, an explicitly labeled offline preview uses the deterministic node runner (LangGraph when installed). No claim is made that this is a live LLM.
 
@@ -28,7 +28,7 @@ Render setup: Python web service, Free plan, `pip install -r requirements.txt &&
 
 ## Demo
 
-Use: "Research BluePeak Retail, draft a proposal, and recommend cross-selling opportunities." Inspect the real selected tool names and evidence. Ask a follow-up for the same client, then use New session and ask a vague question without a client. Try Harborline Logistics or Solstice Health to obtain different evidence and recommendations. `GET /api/health` exposes configured AI mode; `POST /api/run` accepts query and optional server-generated session_id.
+Use: "Research BluePeak Retail, draft a proposal, and recommend cross-selling opportunities." Inspect the real selected tool names and evidence. Ask a follow-up for the same client, then use New session and ask a vague question without a client. Try Harborline Logistics or Solstice Health to obtain different evidence and recommendations. `GET /api/health` exposes configured AI mode; `POST /api/run` accepts query and optional server-generated session_id; `POST /api/run/stream` streams stage events and the final result. Try the Test guardrails preset to observe the blocked branch. Use End-to-end workflow to exercise all three specialists.
 
 ## Tests and operational limits
 

@@ -1,11 +1,13 @@
 from __future__ import annotations
 import os
+import json
+import queue
 import threading
 import time
 from uuid import uuid4
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .engine import Orchestrator, DATA
@@ -20,7 +22,7 @@ except ImportError:
 
 BASE = Path(__file__).parents[1]
 engine = Orchestrator(runtime=os.getenv("AGENT_RUNTIME","auto"),mode=llm.mode())
-app = FastAPI(title="Nexora Agent Studio", version="2.0.0")
+app = FastAPI(title="Nexora Agent Studio", version="3.0.0")
 app.add_middleware(BodyLimit,limit=16384)
 app.mount("/assets", StaticFiles(directory=BASE/"web"), name="assets")
 sessions: dict[str,tuple[float,list[dict]]] = {}
@@ -40,19 +42,17 @@ def home():
 def health():
     return {"status":"ok","runtime":engine.runtime,"ai_mode":engine.mode,"dataset":"synthetic",
             "model":llm.model() if engine.mode=="openai" else None,
-            "live_llm":engine.mode=="openai",
+            "live_llm":engine.mode=="openai","pipeline_streaming":True,"pipeline_version":3,
             "provider_calls_remaining":llm.remaining() if engine.mode=="openai" else None}
 
 @app.get("/api/clients")
 def clients():
     return DATA["clients"]
 
-@app.post("/api/run")
-def run(body: RunRequest,request:Request):
+def execute(body: RunRequest,on_event=None):
     query = body.query.strip()
     if not query:
         raise HTTPException(400,"Please enter a request.")
-    guard.check(request)
     now=time.monotonic()
     with lock:
         for key,(expires,_) in list(sessions.items()):
@@ -62,7 +62,7 @@ def run(body: RunRequest,request:Request):
     started=time.monotonic()
     with guard, llm.track() as usage:
         try:
-            state = engine.run(query,memory)
+            state = engine.run(query,memory,on_event=on_event)
         except llm.QuotaExceeded as exc:
             raise HTTPException(429,str(exc))
         except llm.ProviderError as exc:
@@ -74,10 +74,43 @@ def run(body: RunRequest,request:Request):
     client = state.get("client")
     turn = {"client_id":client["id"] if client else None}
     with lock:
-        if session_id not in sessions and len(sessions) >= 64:
+        if not state.get("blocked") and session_id not in sessions and len(sessions) >= 64:
             sessions.pop(next(iter(sessions)))
-        sessions[session_id] = (time.monotonic()+TTL,[*sessions.get(session_id,(0,[]))[1],turn][-10:])
+        if not state.get("blocked"):
+            sessions[session_id] = (time.monotonic()+TTL,[*sessions.get(session_id,(0,[]))[1],turn][-10:])
     return {"session_id":session_id,"runtime":engine.runtime,"ai_mode":engine.mode,
             "client":client,"plan":state["plan"],"answer":state["answer"],"results":state["results"],
             "evidence":state["evidence"],"trace":state["trace"],"evaluation":state["evaluation"],
-            "usage":usage,"elapsed_ms":round((time.monotonic()-started)*1000)}
+            "usage":usage,"elapsed_ms":round((time.monotonic()-started)*1000),"blocked":bool(state.get("blocked")),"retrieved":state.get("retrieved",[])}
+
+@app.post("/api/run")
+def run(body:RunRequest,request:Request):
+    guard.check(request)
+    return execute(body)
+
+@app.post("/api/run/stream")
+def run_stream(body:RunRequest,request:Request):
+    """NDJSON: actual event records, periodic heartbeats, then a final result."""
+    if not body.query.strip():raise HTTPException(400,"Please enter a request.")
+    guard.check(request)
+    events=queue.Queue()
+    disconnected=threading.Event()
+    def publish(event):
+        if disconnected.is_set():raise RuntimeError("stream disconnected")
+        events.put({"type":"stage",**event})
+    def worker():
+        try:events.put({"type":"result","data":execute(body,on_event=publish)})
+        except HTTPException as exc:events.put({"type":"error","detail":exc.detail,"status":exc.status_code})
+        except Exception:events.put({"type":"error","detail":"The workflow could not complete.","status":502})
+        finally:events.put(None)
+    def generate():
+        thread=threading.Thread(target=worker,daemon=True)
+        thread.start()
+        try:
+            while True:
+                try:item=events.get(timeout=8)
+                except queue.Empty:item={"type":"heartbeat"}
+                if item is None:return
+                yield json.dumps(item,ensure_ascii=False)+"\n"
+        finally:disconnected.set()
+    return StreamingResponse(generate(),media_type="application/x-ndjson",headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no"})
