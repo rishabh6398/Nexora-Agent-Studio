@@ -9,7 +9,7 @@ A portfolio demonstration of a consulting multi-agent workflow using only fictio
 - Each request follows input normalization → deterministic input guardrails → session context → supervisor → client-scoped lexical retrieval → dispatcher → tool selection → tool execution → selected specialist. The dispatcher loops for each selected specialist; synthesis, structural output validation and final response follow. Blocked input goes straight to a safe response, before provider calls or retrieval. The guardrails are limited heuristics, not comprehensive moderation or jailbreak prevention. There is no arbitrary code execution, external web tool, email tool, or user-supplied tool destination.
 - The browser streams actual node start/end/error events via POST /api/run/stream (NDJSON), including timings, retrieval rankings, selected tool names, returned source IDs and checks. Click a node to inspect each pass. The lexical ranker does not call an embedding model; live model mode generates answers from retrieved evidence and scoped tool responses. No artificial delays or model reasoning traces are shown.
 - In memory, only the identified synthetic client ID is retained across follow-up turns. Context expires after 30 minutes of inactivity or an instance restart; no visitor prompts are stored in session memory.
-- If no API key is configured, an explicitly labeled offline preview uses the deterministic node runner (LangGraph when installed). No claim is made that this is a live LLM.
+- The default no-key offline preview uses the deterministic node runner (LangGraph when installed). No claim is made that this is a live LLM.
 
 ## Setup
 
@@ -22,13 +22,20 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-Open http://localhost:8001. For live model mode, copy .env.example to .env and set OPENAI_API_KEY using your own OpenAI API project. NEXORA_MODE=auto enables live requests when the key is present. Set NEXORA_MODE=local to force the no-key preview. OPENAI_MODEL defaults to gpt-4o-mini. AGENT_RUNTIME=langgraph requires actual LangGraph. A provider failure is displayed as an error, not as a fake live answer.
+Open http://localhost:8001. Choose **Live AI · Bring your own key** in the browser, enter your OpenAI API project key, and confirm the disclosure before each run. The default offline preview requires no key. For an optional self-hosted API-only configuration, copy .env.example to .env, set OPENAI_API_KEY and NEXORA_MODE=auto, and explicitly request hosted mode. OPENAI_MODEL defaults to gpt-4o-mini. AGENT_RUNTIME=langgraph requires actual LangGraph. A provider failure is displayed as an error, not as a fake live answer.
 
-Render setup: Python web service, Free plan, `pip install -r requirements.txt && python -m unittest discover -s tests -v`, `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, health check /api/health, AGENT_RUNTIME=langgraph. Add OPENAI_API_KEY under the service Environment tab; do not include it in source, the browser, or screenshots. Existing ChatGPT subscriptions do not inherently provide an API key or API spend budget.
+Render setup: Python web service, Free plan, `pip install -r requirements.txt && python -m unittest discover -s tests -v`, `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, health check /api/health, AGENT_RUNTIME=langgraph. No OPENAI_API_KEY environment variable is needed for the public BYOK demo. Existing ChatGPT subscriptions do not inherently provide an API key or API spend budget.
 
 ## Demo
 
-Use: "Research BluePeak Retail, draft a proposal, and recommend cross-selling opportunities." Inspect the real selected tool names and evidence. Ask a follow-up for the same client, then use New session and ask a vague question without a client. Try Harborline Logistics or Solstice Health to obtain different evidence and recommendations. `GET /api/health` exposes configured AI mode; `POST /api/run` accepts query and optional server-generated session_id; `POST /api/run/stream` streams stage events and the final result. Try the Test guardrails preset to observe the blocked branch. Use End-to-end workflow to exercise all three specialists.
+Use: "Research BluePeak Retail, draft a proposal, and recommend cross-selling opportunities." Inspect the real selected tool names and evidence. Ask a follow-up for the same client, then use New session and ask a vague question without a client. Try Harborline Logistics or Solstice Health to obtain different evidence and recommendations. `GET /api/health` exposes default offline mode and BYOK availability; `POST /api/run` accepts query and optional server-generated session_id; `POST /api/run/stream` streams stage events and the final result. Try the Test guardrails preset to observe the blocked branch. Use End-to-end workflow to exercise all three specialists.
+
+## BYOK privacy
+
+- Each live run requires the visitor's own OpenAI API project key. The browser sends it in the HTTPS Authorization header to this server; it is then used only for that run's OpenAI requests. The key field and consent clear immediately on submission; re-enter the key for the next run.
+- The app does not persist visitor keys in browser storage, cookies, session memory, databases, files, source, environment variables, or application logs. Keys are excluded from graph state, model prompts, results and traces. Credentials are request-scoped and reset on success or failure. Provider errors are sanitized; responses are marked no-store. The app uses a fixed HTTPS OpenAI endpoint without redirects.
+- API callers must send `X-Nexora-Mode: byok` and `Authorization: Bearer <your-key>` on each run. Send `X-Nexora-Mode: preview` without an Authorization header for offline execution. A failed live request never silently falls back to preview.
+- The server and OpenAI necessarily handle the key transiently; this is not a guarantee of zero memory retention, browser-extension behavior, infrastructure logging, or provider retention. Use a dedicated restricted/revocable project key and monitor your spend. The public demo is not a production secrets-management service.
 
 ## Tests and operational limits
 

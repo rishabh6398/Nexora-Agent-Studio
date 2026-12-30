@@ -11,7 +11,35 @@ const titles={input:"User input",guardrails:"Input guardrails",context:"Session 
 const descriptions={input:"Normalizes and checks the request length.",guardrails:"Checks obvious credential patterns, instruction overrides and control characters. These are limited demo checks, not a complete security system.",context:"Finds the fictional client or reuses the prior session client.",supervisor:"Selects one to three specialists based on the request.",retrieval:"Lexically ranks relevant fictional client, case and service records. Live and preview modes use the same scoped retrieval.",dispatch:"Chooses the next selected specialist; repeats until the plan is exhausted.",tool_plan:"Selects approved tools for the current specialist. Live mode uses model function calling.",tool_execution:"Executes the selected tools against only the retrieved client-scoped records.",research:"Produces a grounded client and case-study brief.",proposal:"Produces an engagement proposal from the available evidence.",cross_sell:"Identifies supported opportunities and excludes already contracted services.",synthesis:"Combines the completed specialist outputs without an additional model call.",evaluation:"Checks completion, evidence references, citations, output and client identification.",final:"Returns the consolidated response or a safe blocked-input message."};
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 for(const [label,q] of samples){const b=el("button","example",label);b.type="button";b.onclick=()=>{$("query").value=q;$("query").focus()};$("examples").append(b)}
-async function health(){try{const r=await fetch("/api/health");if(!r.ok)throw Error();const d=await r.json();$("mode").textContent=d.live_llm?"Live AI · "+d.model:"Offline preview · API key needed";$("mode").classList.toggle("live",!!d.live_llm)}catch{$("mode").textContent="Connection unavailable"}}
+// The key stays in the masked field only until submission. No web storage,
+// cookies, session IDs, logs, URL parameters, analytics or persistence.
+function clearCredential(){ $("visitor-key").value="";$("key-consent").checked=false }
+function showExecutionMode(){
+ const own=$("execution-mode").value==="byok";
+ $("key-panel").hidden=!own;
+ $("execution-description").textContent=own?"One live request using your own project.":"No key needed. Try the offline demo.";
+ $("mode").textContent=own?"BYOK · one-request key":"Offline demo · no key needed";
+ $("mode").classList.toggle("live",own);
+ if(!own)clearCredential();
+}
+$("execution-mode").onchange=showExecutionMode;
+$("clear-key").onclick=()=>{clearCredential();$("visitor-key").focus()};
+window.addEventListener("pagehide",clearCredential);
+function runCredentials(){
+ const headers={"Content-Type":"application/json","X-Nexora-Mode":$("execution-mode").value};
+ if($("execution-mode").value==="byok"){
+  if(!$("key-consent").checked)throw Error("Confirm the processing and billing notice before running live AI.");
+  const key=$("visitor-key").value.trim();
+  if(!/^sk-[A-Za-z0-9_-]{18,500}$/i.test(key))throw Error("Enter an OpenAI API project key in the masked field.");
+  headers.Authorization="Bearer "+key;
+  // Clear the secret and consent BEFORE starting the network request.
+  clearCredential();
+ }
+ return headers;
+}
+function resetCredentialMode(){clearCredential();$("execution-mode").value="preview";showExecutionMode()}
+function lockCredentialMode(locked){$("execution-mode").disabled=locked;$("visitor-key").disabled=locked;$("key-consent").disabled=locked;$("clear-key").disabled=locked}
+async function health(){try{const r=await fetch("/api/health",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!d.byok_available)throw Error();showExecutionMode()}catch{$("mode").textContent="Connection unavailable"}}
 const nodes=[...document.querySelectorAll("[data-node]")];
 const nodeFor=name=>nodes.find(n=>n.dataset.node===name);
 function metadataView(metadata){
@@ -79,22 +107,22 @@ function stage(event){
   row.append(button,el("small","",event.detail),el("span","trace-time",event.elapsed_ms?.toFixed(2)+" ms"));$("trace").append(row);$("trace-count").textContent=$("trace").children.length+" events";
  }
 }
-$("reset").onclick=()=>{if(busy)return;sessionId=null;$("session-label").textContent="New conversation";$("query").value="";$("output").hidden=true;$("empty").hidden=false;$("checks").textContent="Checks will appear after each run.";$("error").hidden=true;resetGraph()};
+$("reset").onclick=()=>{if(busy)return;sessionId=null;resetCredentialMode();$("session-label").textContent="New conversation";$("query").value="";$("output").hidden=true;$("empty").hidden=false;$("checks").textContent="Checks will appear after each run.";$("error").hidden=true;resetGraph()};
 $("run-form").onsubmit=async e=>{
- e.preventDefault();if(busy)return;const query=$("query").value.trim();if(!query)return;
- busy=true;$("run-btn").disabled=true;$("reset").disabled=true;$("run-btn").textContent="Running…";$("error").hidden=true;$("output").hidden=true;$("empty").hidden=false;$("checks").textContent="Checks will appear after each run.";resetGraph();setGraph("running");
+ e.preventDefault();if(busy)return;const query=$("query").value.trim();if(!query)return;let headers;try{headers=runCredentials()}catch(e){$("error").textContent=e.message;$("error").hidden=false;return}
+ lockCredentialMode(true);busy=true;$("run-btn").disabled=true;$("reset").disabled=true;$("run-btn").textContent="Running…";$("error").hidden=true;$("output").hidden=true;$("empty").hidden=false;$("checks").textContent="Checks will appear after each run.";resetGraph();setGraph("running");
  try{
-  const r=await fetch("/api/run/stream",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query,session_id:sessionId})});
-  if(!r.ok){const d=await r.json();throw Error(typeof d.detail==="string"?d.detail:"Request failed.")}
+  const r=await fetch("/api/run/stream",{method:"POST",headers,cache:"no-store",body:JSON.stringify({query,session_id:sessionId})});
+  delete headers.Authorization;if(!r.ok){const d=await r.json();throw Error(typeof d.detail==="string"?d.detail:"Request failed.")}
   let buffer="",gotResult=false;const reader=r.body.getReader(),decoder=new TextDecoder();
   function consume(line){if(!line.trim())return;const m=JSON.parse(line);if(m.type==="stage")stage(m);else if(m.type==="error")throw Error(m.detail);else if(m.type==="result"){gotResult=true;if(!m.data.blocked){sessionId=m.data.session_id;$("session-label").textContent="Session active · context retained"}render(m.data)}}
   try{while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let i;while((i=buffer.indexOf("\n"))>=0){consume(buffer.slice(0,i));buffer=buffer.slice(i+1)}}buffer+=decoder.decode();if(buffer.trim())consume(buffer)}finally{reader.releaseLock()}
   if(!gotResult)throw Error("The execution stream ended before a final response. Please try again.");
- }catch(e){$("error").textContent=e.message;$("error").hidden=false;setGraph("error")}finally{busy=false;$("run-btn").disabled=false;$("reset").disabled=false;$("run-btn").textContent="Run workflow ↗"}
+ }catch(e){$("error").textContent=e.message;$("error").hidden=false;setGraph("error")}finally{delete headers.Authorization;lockCredentialMode(false);busy=false;$("run-btn").disabled=false;$("reset").disabled=false;$("run-btn").textContent="Run workflow ↗"}
 };
 function render(d){
  const usage=d.usage||{};$("run-metrics").replaceChildren();
- for(const [name,value] of [["Execution mode",d.ai_mode==="openai"?"Live AI":"Offline preview"],["Provider calls",usage.calls||0],["Tokens (in / out)",(usage.input_tokens||0)+" / "+(usage.output_tokens||0)],["Elapsed",(d.elapsed_ms/1000).toFixed(2)+"s"]]){const tile=el("div","metric");tile.append(el("small","",name),el("strong","",value));$("run-metrics").append(tile)}
+ for(const [name,value] of [["Execution mode",d.ai_mode==="openai"?(d.credential_mode==="byok"?"Live AI · BYOK":"Live AI"):"Offline preview"],["Provider calls",usage.calls||0],["Tokens (in / out)",(usage.input_tokens||0)+" / "+(usage.output_tokens||0)],["Elapsed",(d.elapsed_ms/1000).toFixed(2)+"s"]]){const tile=el("div","metric");tile.append(el("small","",name),el("strong","",value));$("run-metrics").append(tile)}
  $("empty").hidden=true;$("output").hidden=false;$("final-answer").textContent=(d.answer||"").replaceAll("**","");$("results").replaceChildren();
  $("quality").textContent=d.blocked?"Blocked by guardrails":d.evaluation.passed?"✓ Validation passed":"Review needed";$("quality").className="chip "+(d.evaluation.passed?"success":"warning");
  for(const r of d.results){const item=el("details","result"),summary=el("summary","",r.label);item.append(summary);if(r.tools?.length)item.append(el("small","muted","Tools: "+r.tools.join(", ")));item.append(el("div","content",r.content.replaceAll("**","")));$("results").append(item)}

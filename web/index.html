@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10121c"><title>Nexora — Agent Studio</title><link rel="stylesheet" href="/assets/style.css?v=5"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10121c"><title>Nexora — Agent Studio</title><link rel="stylesheet" href="/assets/style.css?v=6"></head>
 <body>
 <header class="topbar">
   <a class="brand" href="/" aria-label="Nexora Agent Studio home"><span class="mark"><i></i><i></i><i></i><i></i></span><span><strong>NEXORA<span class="brand-divider">/</span>STUDIO</strong><small>Agent orchestration</small></span></a>
@@ -9,10 +9,14 @@
   <div class="page-intro"><div><div class="section-label"><span class="pulse"></span> CONSULTING WORKSPACE</div><h1>Orchestrate intelligent work.</h1><p>Follow a request from input validation through retrieval, tool execution, specialist execution and response validation.</p></div><div class="build-info"><span>LANGGRAPH</span><span>FASTAPI</span></div></div>
   <div class="layout">
     <section class="workspace" aria-label="Agent workspace">
-      <form id="run-form" class="panel composer">
+      <form id="run-form" class="panel composer" autocomplete="off">
         <div class="panel-heading"><div><h2>Run an agent workflow</h2><p>Describe a business objective or choose a starting request.</p></div><span class="panel-icon" aria-hidden="true">↗</span></div>
         <label class="sr-only" for="query">Your request</label><textarea id="query" rows="3" maxlength="2000" required placeholder="e.g. Research BluePeak Retail and draft an engagement proposal with cross-sell recommendations."></textarea>
         <div class="sample-heading">TRY A WORKFLOW</div><div id="examples" class="examples"></div>
+        <section class="byok-control" aria-label="AI execution mode">
+  <div class="byok-row"><div><label for="execution-mode" class="byok-label">Execution mode</label><p id="execution-description">No key needed. Try the offline demo.</p></div><select id="execution-mode" aria-describedby="execution-description"><option value="preview">Offline demo · free</option><option value="byok">Use my OpenAI API key</option></select></div>
+  <div id="key-panel" hidden><label class="byok-label" for="visitor-key">OpenAI API project key</label><div class="key-input-row"><input id="visitor-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="503" placeholder="sk-…" aria-describedby="key-notice"><button id="clear-key" class="key-clear" type="button">Clear</button></div><p id="key-notice">The app receives the key over HTTPS, uses it only for this request, and does not save it. The field clears when you submit. Use a restricted, disposable project key. <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Manage keys</a>.</p><label class="key-consent"><input id="key-consent" type="checkbox"><span>I understand this run is billed to my OpenAI project. Your prompt and fictional client evidence will be sent to OpenAI.</span></label></div>
+</section>
         <div class="form-row"><div><span class="session-dot"></span><span id="session-label">New conversation</span></div><button class="primary" id="run-btn" type="submit">Run workflow <span aria-hidden="true">↗</span></button></div>
       </form>
       <div id="error" role="alert" hidden></div>
@@ -42,4 +46,4 @@
     </aside>
   </div>
   <footer><span>Built by Hrishabh Dubey</span><span>Python · FastAPI · LangGraph</span></footer>
-</main><script src="/assets/app.js?v=5"></script></body></html>
+</main><script src="/assets/app.js?v=6"></script></body></html>
