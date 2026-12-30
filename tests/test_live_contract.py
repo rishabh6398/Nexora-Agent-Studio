@@ -22,7 +22,9 @@ def completion_for(endpoint, payload):
     assert schema=="specialist_answer"
     evidence=[record for m in messages if m["role"]=="tool" for record in json.loads(m["content"])]
     ids=[r["id"] for r in evidence][:2]
-    return answer({"content":json.dumps({"answer":"Model-produced test answer "+ " ".join("["+x+"]" for x in ids),"source_ids":ids})})
+    allowed=payload["response_format"]["json_schema"]["schema"]["properties"]["claims"]["items"]["properties"]["source_ids"]["items"]["enum"]
+    assert sorted(allowed)==sorted({r["id"] for r in evidence})
+    return answer({"content":json.dumps({"status":"answered","claims":[{"text":"Model-produced test answer","source_ids":ids}]})})
 
 class LiveContractTests(unittest.TestCase):
     def test_model_routing_tool_calls_citations(self):
@@ -44,7 +46,7 @@ class LiveContractTests(unittest.TestCase):
     def test_bad_citations_flagged(self):
         def bad(endpoint,payload):
             if payload.get("response_format",{}).get("json_schema",{}).get("name")=="specialist_answer":
-                return answer({"content":json.dumps({"answer":"Invented [fake-id]","source_ids":["fake-id"]})})
+                return answer({"content":json.dumps({"status":"answered","claims":[{"text":"Invented [fake-id]","source_ids":["fake-id"]}]})})
             return completion_for(endpoint,payload)
         with patch("app.llm.request",side_effect=bad):
             a=Orchestrator(runtime="local",mode="openai").run("Research BluePeak Retail.")
