@@ -8,9 +8,25 @@ from app import llm
 def answer(message,finish="stop"):
     return {"choices":[{"finish_reason":finish,"message":message}]}
 
+def review_fixture(payload):
+    context=json.loads(payload["messages"][-1]["content"])
+    sources={s["source_id"]:s["fields"] for s in context["sources"]}
+    records=[]
+    for claim in context["claims"]:
+        evidence=[]
+        for ref in claim["source_ids"]:
+            values=sources[ref];field=next(iter(values))
+            evidence.append({"source_id":ref,"field":field,"quote":values[field][:240]})
+        records.append({"claim_id":claim["claim_id"],"decision":"keep","reason":"supported","text":claim["text"],"evidence":evidence})
+    return answer({"content":json.dumps({"reviews":records})})
+
 def completion_for(endpoint, payload):
     assert endpoint=="chat/completions"
-    assert payload["max_completion_tokens"]==800 and payload["store"] is False
+    assert payload["store"] is False
+    if payload.get("response_format",{}).get("json_schema",{}).get("name")=="specialist_evidence_review":
+        assert payload["max_completion_tokens"]==1600
+        return review_fixture(payload)
+    assert payload["max_completion_tokens"]==800
     messages=payload["messages"]
     if payload.get("tool_choice")=="required":
         toolnames=[t["function"]["name"] for t in payload["tools"]]
@@ -30,7 +46,7 @@ class LiveContractTests(unittest.TestCase):
     def test_model_routing_tool_calls_citations(self):
         with patch("app.llm.request",side_effect=completion_for) as provider:
             a=Orchestrator(runtime="auto",mode="openai").run("Research BluePeak Retail and draft a proposal with cross-sell ideas.")
-        self.assertEqual(provider.call_count,7)
+        self.assertEqual(provider.call_count,10)
         self.assertEqual(a["plan"],["research","proposal","cross_sell"])
         self.assertTrue(a["evaluation"]["passed"])
         self.assertTrue(all(r["tools"]==["get_client_profile","match_services"] for r in a["results"]))

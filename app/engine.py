@@ -12,7 +12,7 @@ import time
 import contextvars
 from collections import Counter
 from . import llm
-from . import citations
+from . import citations, evidence_review
 from pathlib import Path
 from typing import TypedDict, Callable
 
@@ -42,6 +42,8 @@ class State(TypedDict, total=False):
     tool_calls: list[dict]
     tool_sources: list[dict]
     synthesis: str
+    draft_result: dict
+    draft_claims: list[dict]
 
 def event(state: State, node: str, action: str, detail: str) -> list[dict]:
     return [*state.get("trace", []), {"node": node, "action": action, "detail": detail}]
@@ -78,6 +80,7 @@ def tracked(name,fn):
     def run(state):
         emit(name,"start",detail="Stage started.")
         t=time.perf_counter()
+        before=llm.usage_snapshot()
         try:
             update=fn(state)
         except Exception:
@@ -85,9 +88,13 @@ def tracked(name,fn):
             raise
         trace=update.get("trace",[])
         last=trace[-1] if trace else {}
-        phase="blocked" if name=="guardrails" and update.get("blocked") else ("warning" if (name=="evaluation" and not update["evaluation"]["passed"]) or (name in AGENTS and last.get("metadata",{}).get("supported") is False) else "skipped" if last.get("action")=="skip" else "complete")
+        phase="blocked" if name=="guardrails" and update.get("blocked") else ("warning" if (name=="evaluation" and not update["evaluation"]["passed"]) or ((name in AGENTS or name=="evidence_review") and last.get("metadata",{}).get("supported") is False) or (name=="evidence_review" and last.get("metadata",{}).get("review_outcome")=="partial") else "skipped" if last.get("action")=="skip" else "complete")
+        after=llm.usage_snapshot()
+        metadata=dict(last.get("metadata",{}))
+        delta={k:after.get(k,0)-before.get(k,0) for k in ("calls","input_tokens","output_tokens","provider_ms")}
+        if delta["calls"]:metadata["provider_usage"]=delta
         emit(name,phase,detail=last.get("detail","Stage complete."),elapsed_ms=round((time.perf_counter()-t)*1000,2),
-             action=last.get("action","complete"),metadata=last.get("metadata",{}))
+             action=last.get("action","complete"),metadata=metadata)
         return update
     return run
 
@@ -266,7 +273,6 @@ def specialist(name: str):
                 content = f"**Draft engagement proposal — {client['name']}**\nObjective: address {', '.join(client['needs'])} through a scoped discovery and implementation roadmap. [{client['source']}]\n\nProposed workstreams:\n{offers or '- Confirm scope in discovery.'}\n\nDelivery plan:\n1. Discovery and baseline review.\n2. Validate requirements and draft target-state design.\n3. Present prioritized recommendations and a pilot backlog.\n\nAssumptions: access to synthetic records, named stakeholders, and separately agreed scope, commercial terms and acceptance criteria."
             else:
                 content = f"**Cross-sell hypotheses — {client['name']}**\nAlready contracted: {', '.join(client['current_services'])}. [{client['source']}]\n\n" + ("\n".join(f"- {r['service']['name']} ({r['service']['department']}): addresses {', '.join(r['matched_needs'])}. [{r['service']['source']}]" for r in recs) or "No supported additional service match.") + "\n\nNext step: validate needs in a discovery conversation; these are hypotheses, not guaranteed revenue."
-        unique = {e["id"]:e for e in [*state.get("evidence", []), *sources]}
         tool_names=state.get("selected_tools",[])
         consulted=[e["id"] for e in sources]
         if validation is not None:
@@ -276,15 +282,52 @@ def specialist(name: str):
             valid=set(cited)<=set(consulted)
             status="answered" if client else "client_required"
             citation_meta={"available_source_ids":consulted,"cited_source_ids":cited,"checks":{"references_in_tool_results":valid},"validated_blocks":None}
-        detail=f"{LABELS[name]} {'validated '+str(len(cited))+' cited source(s)' if valid else 'withheld an invalid draft'} from {len(sources)} consulted synthetic record(s)."
+        detail=f"{LABELS[name]} {'drafted a structurally cited response' if valid else 'withheld an invalid draft'} from {len(sources)} consulted synthetic record(s)."
         if status=="insufficient_evidence":detail=f"{LABELS[name]} abstained; consulted evidence was insufficient."
         if status=="client_required":detail=f"{LABELS[name]} requested a client name."
-        return {"pending":state["pending"][1:], "results":[*state.get("results",[]),{"agent":name,"label":LABELS[name],"content":content,"source_ids":cited,"consulted_source_ids":consulted,"tools":tool_names,"supported":valid,"status":status,"citation_validation":citation_meta}],
-                "evidence":list(unique.values()), "trace":stage_event(state,name,"generate",detail,{"source_ids":cited,"consulted_source_ids":consulted,"tools":tool_names,"supported":valid,"citation_status":status,**citation_meta})}
+        return {"draft_result":{"agent":name,"label":LABELS[name],"content":content,"source_ids":cited,"consulted_source_ids":consulted,"tools":tool_names,"supported":valid,"status":status,"citation_validation":citation_meta},
+                "draft_claims":validation.claims if validation is not None else [],
+                "trace":stage_event(state,name,"generate",detail,{"source_ids":cited,"consulted_source_ids":consulted,"tools":tool_names,"supported":valid,"citation_status":status,**citation_meta})}
 
     return run
 
 NODES = {name: specialist(name) for name in AGENTS}
+
+def review_specialist(state):
+    """Commit only reviewed claims to the synthesis state; no unchecked draft escapes."""
+    result=dict(state["draft_result"])
+    agent=result["agent"];sources=state.get("tool_sources",[])
+    meta=dict(result["citation_validation"]);proof=[]
+    status=result["status"];draft_claims=state.get("draft_claims",[])
+    if state["mode"]=="local":
+        outcome="skipped_offline";action="skip";detail="Offline preview: no model-assisted evidence review."
+    elif status=="insufficient_evidence":
+        outcome="skipped_abstention";action="skip";detail="The specialist explicitly abstained; no claim requires review."
+    elif status=="client_required":
+        outcome="skipped_client_required";action="skip";detail="No identified client; no claim requires review."
+    elif not result["supported"] or status!="answered" or not draft_claims:
+        outcome="skipped_invalid_draft";action="skip";detail="The structurally invalid draft was withheld."
+    else:
+        draft=citations.CitationResult(result["content"],result["source_ids"],True,status,meta,draft_claims)
+        try:
+            response=evidence_review.request_review(state["query"],agent,draft,sources)
+            reviewed,proof=evidence_review.apply_review(draft,response,sources)
+        except llm.ProviderError:
+            reviewed,proof=evidence_review.failure(draft,"provider_failure")
+        outcome=reviewed.metadata["review_outcome"];action="review" if reviewed.valid else "needs_review"
+        result.update(content=reviewed.text,source_ids=reviewed.source_ids,supported=reviewed.valid,status=reviewed.status,citation_validation=reviewed.metadata)
+        meta=reviewed.metadata
+        detail=(f"{LABELS[agent]} retained {meta.get('kept_claims',0)} of {meta.get('draft_claims',0)} claims after evidence review."
+                if reviewed.valid else f"{LABELS[agent]} draft withheld: evidence review failed.")
+    result["evidence_review"]={"outcome":outcome,"claims":proof,"note":evidence_review.NOTE if not outcome.startswith("skipped") else detail}
+    if outcome in {"complete","partial","invalid_review","invalid_evidence","provider_failure"}:
+        result["evidence_review"].update({k:meta[k] for k in ("draft_claims","kept_claims","removed_claims","removed_source_ids","claim_decisions") if k in meta})
+    unique={e["id"]:e for e in [*state.get("evidence",[]),*sources]}
+    return {"pending":state["pending"][1:],"results":[*state.get("results",[]),result],"evidence":list(unique.values()),
+        "draft_result":{},"draft_claims":[],
+        "trace":stage_event(state,"evidence_review",action,detail,{"agent":agent,"review_outcome":outcome,
+            "supported":result["supported"],"note":result["evidence_review"]["note"],"reviewed_claims":proof,
+            **{k:meta[k] for k in ("draft_claims","kept_claims","removed_claims","removed_source_ids","claim_decisions","checks") if k in meta}})}
 
 def synthesize(state):
     content="\n\n".join(r["content"] for r in state.get("results",[]))
@@ -296,17 +339,19 @@ def evaluate(state: State) -> dict:
     completed={r["agent"] for r in results}; expected=set(state.get("plan",[]))
     consistent=all(set(r["source_ids"])==set(re.findall(r"\[([a-z0-9-]+)\]",r["content"]))
         and set(r["source_ids"])<=set(r["consulted_source_ids"])<=available for r in results)
+    review_ok=all(r.get("evidence_review",{}).get("outcome") in {"complete","partial","skipped_abstention","skipped_client_required","skipped_offline"} for r in results)
     checks=[
         {"name":"Input guardrails passed","passed":not state.get("blocked",False)},
         {"name":"Requested specialists executed","passed":completed==expected},
         {"name":"Non-empty specialist responses","passed":bool(results) and all(r["content"].strip() for r in results)},
         {"name":"Specialist citations validated or explicit abstention","passed":all(r.get("supported",False) for r in results)},
         {"name":"Evidence references resolve","passed":consistent},
+        {"name":"Evidence review completed or appropriately skipped","passed":review_ok},
         {"name":"Client identified","passed":bool(state.get("client"))},
         {"name":"No obvious credential token in output","passed":not bool(KEY_PATTERN.search(state.get("synthesis",""))) and not llm.contains_credential(state.get("synthesis",""))},
     ]
     passed=all(c["passed"] for c in checks)
-    return {"evaluation":{"passed":passed,"checks":checks,"note":"Structural checks only, not a measurement of factual accuracy or exhaustive safety."},
+    return {"evaluation":{"passed":passed,"checks":checks,"note":"Structural checks and model-assisted evidence review in live mode; not a guarantee of factual accuracy or exhaustive safety."},
       "trace":stage_event(state,"evaluation","pass" if passed else "needs_review",f"{sum(c['passed'] for c in checks)}/{len(checks)} checks passed.",{"checks":checks})}
 
 def finalize(state):
@@ -325,7 +370,7 @@ def blocked_response(state):
 
 STAGES={"input":ingest,"guardrails":guardrails,"context":resolve_context,"supervisor":supervisor,
         "retrieval":retrieve,"dispatch":dispatch,"tool_plan":tool_plan,"tool_execution":execute_tools,
-        **NODES,"synthesis":synthesize,"evaluation":evaluate,"final":finalize,"blocked_response":blocked_response}
+        **NODES,"evidence_review":review_specialist,"synthesis":synthesize,"evaluation":evaluate,"final":finalize,"blocked_response":blocked_response}
 def wrap(name):
     # The blocked branch is still the final response node on the visual graph.
     return tracked("final" if name=="blocked_response" else name,STAGES[name])
@@ -339,7 +384,8 @@ def build_graph():
     for source,target in [("context","supervisor"),("supervisor","retrieval"),("retrieval","dispatch"),("tool_plan","tool_execution"),("synthesis","evaluation"),("evaluation","final")]:g.add_edge(source,target)
     g.add_conditional_edges("dispatch",lambda s:"tool_plan" if s.get("current_agent") else "synthesis",{"tool_plan":"tool_plan","synthesis":"synthesis"})
     g.add_conditional_edges("tool_execution",lambda s:s["current_agent"],{n:n for n in AGENTS})
-    for name in AGENTS:g.add_edge(name,"dispatch")
+    for name in AGENTS:g.add_edge(name,"evidence_review")
+    g.add_edge("evidence_review","dispatch")
     g.add_edge("final",END);g.add_edge("blocked_response",END)
     return g.compile()
 
@@ -351,7 +397,7 @@ def fallback_run(initial):
         step("blocked_response");return state
     for n in ["context","supervisor","retrieval","dispatch"]:step(n)
     while state["current_agent"]:
-        step("tool_plan");step("tool_execution");step(state["current_agent"]);step("dispatch")
+        step("tool_plan");step("tool_execution");step(state["current_agent"]);step("evidence_review");step("dispatch")
     for n in ["synthesis","evaluation","final"]:step(n)
     return state
 

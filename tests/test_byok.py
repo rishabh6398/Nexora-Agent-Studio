@@ -50,6 +50,9 @@ class BYOKTests(unittest.TestCase):
                 data=next(e["data"] for e in map(json.loads,response.text.splitlines()) if e["type"]=="result") if stream else response.json()
                 self.assertEqual(data["credential_mode"],"byok")
                 self.assertEqual(data["ai_mode"],"openai")
+                self.assertTrue(data["evaluation"]["passed"])
+                self.assertEqual(data["usage"]["calls"],10)
+                self.assertTrue(all(r["evidence_review"]["outcome"]=="complete" for r in data["results"]))
                 return data
         # Raise quota for deterministic independent tests.
         with patch.dict(os.environ,{"MAX_PROVIDER_CALLS_24H":"500"}),patch("app.llm.open_provider",side_effect=provider):
@@ -58,7 +61,7 @@ class BYOKTests(unittest.TestCase):
                 b=pool.submit(run,B,False)
                 a.result(timeout=50)
                 b.result(timeout=50)
-        self.assertEqual(seen,{A:7,B:7})
+        self.assertEqual(seen,{A:10,B:10})
         self.assertNotIn(A,str(sessions))
         self.assertNotIn(B,str(sessions))
         self.assertFalse(llm.effective_key())

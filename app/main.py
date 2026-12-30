@@ -25,7 +25,7 @@ except ImportError:
 BASE = Path(__file__).parents[1]
 engines = {m:Orchestrator(runtime=os.getenv("AGENT_RUNTIME","auto"),mode=m) for m in ("local","openai")}
 engine=engines["local"]
-app = FastAPI(title="Nexora Agent Studio", version="4.1.0")
+app = FastAPI(title="Nexora Agent Studio", version="4.2.0")
 app.add_middleware(BodyLimit,limit=16384)
 app.add_middleware(SecurityHeaders)
 @app.exception_handler(RequestValidationError)
@@ -51,7 +51,7 @@ def home():
 def health():
     return {"status":"ok","runtime":engine.runtime,"ai_mode":engine.mode,"dataset":"synthetic",
             "model":llm.model() if engine.mode=="openai" else None,
-            "live_llm":False,"byok_available":True,"hosted_available":llm.mode()=="openai","pipeline_streaming":True,"pipeline_version":4,
+            "live_llm":False,"byok_available":True,"hosted_available":llm.mode()=="openai","pipeline_streaming":True,"pipeline_version":5,
             "provider_calls_remaining":llm.remaining() if engine.mode=="openai" else None}
 
 @app.get("/api/clients")

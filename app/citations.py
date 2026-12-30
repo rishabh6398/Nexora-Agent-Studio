@@ -17,6 +17,7 @@ class CitationResult:
     valid: bool = True
     status: str = "answered"
     metadata: dict = field(default_factory=dict)
+    claims: list[dict] = field(default_factory=list)
 
 def schema(ids):
     return llm.object_schema({
@@ -37,7 +38,7 @@ def validate(parsed, available):
     status=parsed.get("status") if isinstance(parsed,dict) else None
     blocks=parsed.get("claims") if isinstance(parsed,dict) else None
     checks={}
-    rendered=[];refs_seen=[];normalized=0
+    rendered=[];cleaned=[];refs_seen=[];normalized=0
     if status=="insufficient_evidence":
         if isinstance(blocks,list) and not blocks:return abstain(available)
         checks={"explicit_abstention":True,"no_unsupported_claims":False}
@@ -72,6 +73,7 @@ def validate(parsed, available):
                     normalized+=len(markers)
                 if not text:checks["nonempty_claims"]=False
                 unique=list(dict.fromkeys(refs))
+                cleaned.append({"text":text,"source_ids":unique})
                 rendered.append(text+" "+" ".join(f"[{ref}]" for ref in unique))
                 refs_seen.extend(unique)
     valid=all(checks.values())
@@ -81,4 +83,4 @@ def validate(parsed, available):
     if not valid:
         return CitationResult("Review required: specialist evidence validation failed. The unvalidated draft was withheld. Inspect tool results and the specialist's citation checks.",
             valid=False,status="needs_review",metadata=metadata)
-    return CitationResult("\n\n".join(rendered),cited,metadata=metadata)
+    return CitationResult("\n\n".join(rendered),cited,metadata=metadata,claims=cleaned)

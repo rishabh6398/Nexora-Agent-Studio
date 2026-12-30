@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from app.citations import schema,validate
 from app.engine import Orchestrator,model_answer
-from test_live_contract import answer,completion_for
+from test_live_contract import answer,completion_for,review_fixture
 
 A="client-profile-harborline"
 B="service-catalog-analytics"
@@ -49,7 +49,7 @@ class CitationTests(unittest.TestCase):
         result=validate(claims(("Credential "+secret,[A])),{A})
         self.assertFalse(result.valid)
         self.assertNotIn(secret,result.text+json.dumps(result.metadata))
-    def test_harborline_single_proposal_actual_three_call_contract(self):
+    def test_harborline_single_proposal_actual_four_call_contract(self):
         def provider(endpoint,payload):
             kind=payload.get("response_format",{}).get("json_schema",{}).get("name")
             if kind=="routing_plan":
@@ -57,6 +57,7 @@ class CitationTests(unittest.TestCase):
             if payload.get("tool_choice")=="required":
                 tools=[t["function"]["name"] for t in payload["tools"]]
                 return answer({"content":None,"tool_calls":[{"id":f"call_{i}","type":"function","function":{"name":t,"arguments":"{}"}} for i,t in enumerate(tools)]},"tool_calls")
+            if kind=="specialist_evidence_review":return review_fixture(payload)
             self.assertEqual(kind,"specialist_answer")
             allowed=payload["response_format"]["json_schema"]["schema"]["properties"]["claims"]["items"]["properties"]["source_ids"]["items"]["enum"]
             self.assertEqual(set(allowed),{A,B,C,"case-logistics"})
@@ -66,7 +67,7 @@ class CitationTests(unittest.TestCase):
         for runtime in ("local","auto"):
             with patch("app.llm.request",side_effect=provider) as mocked:
                 result=Orchestrator(runtime=runtime,mode="openai").run("Draft an engagement proposal for Harborline Logistics.")
-            self.assertEqual(mocked.call_count,3)
+            self.assertEqual(mocked.call_count,4)
             self.assertTrue(result["evaluation"]["passed"],result["evaluation"])
             r=result["results"][0];self.assertEqual(r["source_ids"],[A,B])
             self.assertEqual(len(r["consulted_source_ids"]),4)

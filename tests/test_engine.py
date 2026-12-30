@@ -51,6 +51,7 @@ class PipelineTests(unittest.TestCase):
         for n in ("input","guardrails","context","supervisor","retrieval","dispatch","tool_plan","tool_execution","research","proposal","cross_sell","synthesis","evaluation","final"):
             self.assertIn(n,completed)
         self.assertEqual(completed.count("tool_execution"),3)
+        self.assertEqual([e["phase"] for e in events if e["node"]=="evidence_review" and e["phase"]!="start"],["skipped"]*3)
         self.assertGreater(len(s["retrieved"]),0)
         self.assertTrue(s["evaluation"]["passed"])
         self.assertNotIn("service-catalog-audit",{r["id"] for r in s["retrieved"]})
