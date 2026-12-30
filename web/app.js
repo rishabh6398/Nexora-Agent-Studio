@@ -14,6 +14,26 @@ for(const [label,q] of samples){const b=el("button","example",label);b.type="but
 async function health(){try{const r=await fetch("/api/health");if(!r.ok)throw Error();const d=await r.json();$("mode").textContent=d.live_llm?"Live AI · "+d.model:"Offline preview · API key needed";$("mode").classList.toggle("live",!!d.live_llm)}catch{$("mode").textContent="Connection unavailable"}}
 const nodes=[...document.querySelectorAll("[data-node]")];
 const nodeFor=name=>nodes.find(n=>n.dataset.node===name);
+function metadataView(metadata){
+ const wrap=el("div","metadata-view");
+ for(const [key,value] of Object.entries(metadata)){
+  const label=key.replaceAll("_"," ");
+  if(value===null||value===undefined)continue;
+  if(key==="sources"&&Array.isArray(value)){
+   wrap.append(el("h4","","Ranked evidence"));
+   for(const entry of value){const row=el("div","metadata-row");const text=el("div","meta-source");text.append(el("b","",entry.label),el("small","",entry.id));row.append(text,el("span","rank-score",String(entry.score)));wrap.append(row)}
+  }else if(key==="checks"&&Array.isArray(value)){
+   wrap.append(el("h4","","Checks"));
+   for(const c of value){const row=el("div","metadata-row");row.append(el("span",c.passed?"pass":"fail",c.passed?"✓":"!"),el("span","",c.name));wrap.append(row)}
+  }else if(key==="tools"&&Array.isArray(value)&&value.some(x=>typeof x==="object")){
+   wrap.append(el("h4","","Tool results"));
+   for(const x of value){const row=el("div","metadata-row");const text=el("div","meta-source");text.append(el("b","",x.tool),el("small","",(x.source_ids||[]).join(", ")||"No matching sources"));row.append(text,el("span","rank-score",x.records+" records"));wrap.append(row)}
+  }else{
+   const row=el("div","metadata-field");row.append(el("small","",label),el("span","",Array.isArray(value)?(value.join(", ")||"None"):typeof value==="object"?JSON.stringify(value):String(value)));wrap.append(row)
+  }
+ }
+ const raw=el("details","metadata-raw");raw.append(el("summary","","Raw event data"),el("pre","",JSON.stringify(metadata,null,2)));wrap.append(raw);return wrap
+}
 function inspect(name,manual=false){
  inspected=name;if(manual)pinned=true;
  nodes.forEach(node=>node.setAttribute("aria-pressed",String(node.dataset.node===name)));
@@ -24,7 +44,7 @@ function inspect(name,manual=false){
  for(const event of finished.length?finished:history){
   const detail=el("div","detail-event");
   detail.append(el("strong","",event.phase.replaceAll("_"," ")+" · "+(event.elapsed_ms===undefined?"in progress":event.elapsed_ms.toFixed(2)+" ms")),el("p","",event.detail));
-  if(event.metadata&&Object.keys(event.metadata).length)detail.append(el("pre","",JSON.stringify(event.metadata,null,2)));
+  if(event.metadata&&Object.keys(event.metadata).length)detail.append(metadataView(event.metadata));
   $("stage-content").append(detail);
  }
  if(history.at(-1)?.phase==="start"&&finished.length)$("stage-content").append(el("p","muted","Current pass is running…"));
